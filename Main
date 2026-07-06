@@ -1,0 +1,323 @@
+import javax.swing.*;
+import java.awt.*;
+import java.awt.event.*;
+import java.awt.geom.AffineTransform;
+import javax.sound.sampled.*;
+import java.io.*;
+public class FlappyPluto extends JPanel implements ActionListener, KeyListener {
+
+    private final int WIDTH = 800;
+    private final int HEIGHT = 600;
+
+    // Background scrolling
+    private int bgX1 = 0;
+    private int bgX2 = WIDTH;
+    private int bgSpeed = 2;
+
+    // Pluto
+    private int plutoX = 100;
+    private int plutoY = 250;
+    private int plutoSize = 65;
+    private int velocity = 0;
+    private double plutoAngle = 0;
+    private final int GRAVITY = 1;
+    private final int JUMP = -15;
+
+    // Images
+    private Image bgImage;
+    private Image plutoImage;
+    private Image matchaImage;
+    private Image coffeeImage;
+
+    // Game state
+    private boolean running = false;
+    private int score = 0;
+    private Timer timer;
+    
+    private Clip backgroundMusic;
+    private Clip jumpSound;
+
+    // Obstacles
+    private Obstacle[] obstacles;
+
+    public FlappyPluto() {
+        setPreferredSize(new Dimension(WIDTH, HEIGHT));
+        setFocusable(true);
+        addKeyListener(this);
+
+        loadImages();
+        loadSounds();
+        startGame();
+    }
+
+    private void loadImages() {
+        bgImage = new ImageIcon("src/images/nyc.png").getImage();
+        plutoImage = new ImageIcon("src/images/dog.png").getImage();
+        matchaImage = new ImageIcon("src/images/matcha.png").getImage();
+        coffeeImage = new ImageIcon("src/images/coffee.png").getImage();
+    }
+
+    private void startGame() {
+    	
+    	if (backgroundMusic != null) {
+    	    backgroundMusic.setFramePosition(0);
+    	    backgroundMusic.loop(Clip.LOOP_CONTINUOUSLY);
+    	    backgroundMusic.start();
+    	}
+        plutoY = 250;
+        velocity = 0;
+        score = 0;
+        running = true;
+
+        bgX1 = 0;
+        bgX2 = WIDTH;
+
+        obstacles = new Obstacle[4];
+        for (int i = 0; i < obstacles.length; i++) {
+            obstacles[i] = new Obstacle(WIDTH + i * 300);
+        }
+
+        timer = new Timer(20, this);
+        timer.start();
+    }
+
+    @Override
+    protected void paintComponent(Graphics g) {
+        super.paintComponent(g);
+
+        // Background
+        g.drawImage(bgImage, bgX1, 0, WIDTH, HEIGHT, null);
+        g.drawImage(bgImage, bgX2, 0, WIDTH, HEIGHT, null);
+
+        if (running) {
+            drawPluto(g);
+
+            for (Obstacle ob : obstacles) {
+                ob.draw(g, matchaImage, coffeeImage);
+            }
+
+            g.setColor(Color.WHITE);
+            g.setFont(new Font("Arial", Font.BOLD, 28));
+            g.drawString("Score: " + score, 20, 40);
+        } else {
+            drawGameOver(g);
+        }
+    }
+
+    private void loadSounds() {
+        try {
+            // Background music
+            AudioInputStream bgAudio = AudioSystem.getAudioInputStream(
+                new File("src/sounds/background.wav")
+            );
+            backgroundMusic = AudioSystem.getClip();
+            backgroundMusic.open(bgAudio);
+            backgroundMusic.loop(Clip.LOOP_CONTINUOUSLY); // loops forever
+            backgroundMusic.start();
+
+            // Jump sound
+            AudioInputStream jumpAudio = AudioSystem.getAudioInputStream(
+                new File("src/sounds/jump.wav")
+            );
+            jumpSound = AudioSystem.getClip();
+            jumpSound.open(jumpAudio);
+
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private void playJumpSound() {
+        try {
+            AudioInputStream jumpAudio = AudioSystem.getAudioInputStream(
+                new File("src/sounds/jump.wav")
+            );
+            Clip clip = AudioSystem.getClip();
+            clip.open(jumpAudio);
+            clip.start();
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+    
+    
+    private void playGameOverSound() {
+    	try {
+    		AudioInputStream gameOverAudio = AudioSystem.getAudioInputStream
+    				(new File("src/sounds/gameover.wav")
+    					);
+    		Clip clip = AudioSystem.getClip();
+    		clip.open(gameOverAudio);
+    		clip.start();
+    		
+    	} catch (Exception e) {
+    		e.printStackTrace();
+    	}
+    	
+    	
+    }
+    private void drawPluto(Graphics g) {
+        Graphics2D g2d = (Graphics2D) g;
+        AffineTransform old = g2d.getTransform();
+
+        int cx = plutoX + plutoSize / 2;
+        int cy = plutoY + plutoSize / 2;
+
+        g2d.rotate(Math.toRadians(plutoAngle), cx, cy);
+        g2d.drawImage(plutoImage, plutoX, plutoY, plutoSize, plutoSize, null);
+
+        g2d.setTransform(old);
+    }
+
+    private void drawGameOver(Graphics g) {
+        g.setColor(Color.RED);
+        g.setFont(new Font("Arial", Font.BOLD, 60));
+        g.drawString("GAME OVER", WIDTH / 2 - 180, HEIGHT / 2 - 40);
+
+        g.setColor(Color.WHITE);
+        g.setFont(new Font("Arial", Font.BOLD, 30));
+        g.drawString("Score: " + score, WIDTH / 2 - 70, HEIGHT / 2 + 10);
+        g.drawString("Press SPACE to restart", WIDTH / 2 - 170, HEIGHT / 2 + 60);
+    }
+
+    @Override
+    public void actionPerformed(ActionEvent e) {
+        if (!running) return;
+
+        // Gravity
+        velocity += GRAVITY;
+        plutoY += velocity;
+
+        // Tilt
+        plutoAngle = velocity * 2;
+        plutoAngle = Math.max(-30, Math.min(45, plutoAngle));
+
+        // Background scroll
+        bgX1 -= bgSpeed;
+        bgX2 -= bgSpeed;
+        if (bgX1 <= -WIDTH) bgX1 = WIDTH;
+        if (bgX2 <= -WIDTH) bgX2 = WIDTH;
+
+        // Obstacles
+        for (int i = 0; i < obstacles.length; i++) {
+            Obstacle current = obstacles[i];
+            current.move();
+
+            Obstacle previous =
+                (i == 0) ? obstacles[obstacles.length - 1] : obstacles[i - 1];
+
+            if (current.x + current.width < 0) {
+                current.x = previous.x + previous.width + 250;
+                current.randomizeGap();
+                current.passed = false;
+            }
+
+            if (!current.passed && plutoX > current.x + current.width) {
+                score++;
+                current.passed = true;
+            }
+
+            if (checkCollision(current)) {
+                running = false;
+                timer.stop();
+                if (backgroundMusic != null) backgroundMusic.stop(); 
+                playGameOverSound();
+            }
+        }
+
+        // Floor / ceiling
+        if (plutoY < 0 || plutoY > HEIGHT - plutoSize) {
+            running = false;
+            timer.stop();
+            if (backgroundMusic != null) backgroundMusic.stop();
+            playGameOverSound();
+        }
+
+        repaint();
+    }
+
+    private boolean checkCollision(Obstacle ob) {
+        int padding = 25; // shrink hitbox by 10px on each side
+        Rectangle pluto = new Rectangle(
+            plutoX + padding, 
+            plutoY + padding, 
+            plutoSize - padding * 2, 
+            plutoSize - padding * 2
+        );
+        Rectangle top = new Rectangle(ob.x, 0, ob.width, ob.gapY);
+        Rectangle bottom = new Rectangle(
+                ob.x,
+                ob.gapY + ob.gapHeight,
+                ob.width,
+                HEIGHT - (ob.gapY + ob.gapHeight)
+        );
+        return pluto.intersects(top) || pluto.intersects(bottom);
+    }
+
+    @Override
+    public void keyPressed(KeyEvent e) {
+        if (e.getKeyCode() == KeyEvent.VK_SPACE) {
+            if (running) {
+                velocity = JUMP;
+                playJumpSound();
+            } else {
+                startGame();
+            }
+        }
+    }
+
+    @Override public void keyReleased(KeyEvent e) {}
+    @Override public void keyTyped(KeyEvent e) {}
+
+    public static void main(String[] args) {
+        JFrame frame = new JFrame("Flappy Pluto");
+        frame.add(new FlappyPluto());
+        frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        frame.pack();
+        frame.setLocationRelativeTo(null);
+        frame.setVisible(true);
+    }
+}
+
+// =====================
+// Obstacle
+// =====================
+class Obstacle {
+    int x;
+    int width = 80;
+    int gapY;
+    int gapHeight = 200;
+    boolean topIsMatcha;
+    boolean bottomIsMatcha;
+    boolean passed = false;
+
+    public Obstacle(int startX) {
+        x = startX;
+        randomizeGap();
+    }
+
+    public void randomizeGap() {
+        gapY = 100 + (int)(Math.random() * 250);
+        topIsMatcha = Math.random() < 0.5;
+        bottomIsMatcha = Math.random() < 0.5;
+    }
+
+    public void move() {
+        x -= 5;
+    }
+    
+    
+
+    public void draw(Graphics g, Image matcha, Image coffee) {
+        g.drawImage(topIsMatcha ? matcha : coffee, x, 0, width, gapY, null);
+        g.drawImage(
+            bottomIsMatcha ? matcha : coffee,
+            x,
+            gapY + gapHeight,
+            width,
+            600 - (gapY + gapHeight),
+            null
+        );
+        
+    }
+}
